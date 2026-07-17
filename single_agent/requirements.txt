@@ -1,0 +1,9 @@
+google-adk
+mcp
+python-dotenv
+fastapi
+uvicorn[standard]
+pydantic
+ragas
+langchain-google-genai
+ragas==0.3.9

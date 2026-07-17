@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>agent // judge</title>
+<style>
+  :root {
+    --bg: #0b0d10;
+    --panel: #12151a;
+    --line: #23272e;
+    --text: #e7e5e0;
+    --muted: #7c828c;
+    --pass: #3dd6c4;
+    --fail: #e5654a;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 24px 16px 16px;
+    height: 100%;
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 12px;
+    margin-bottom: 16px;
+  }
+  header h1 {
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    margin: 0;
+  }
+  header h1 span { color: var(--muted); }
+  header .status { font-size: 12px; color: var(--muted); }
+  #log {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-bottom: 12px;
+  }
+  .turn { display: flex; flex-direction: column; gap: 6px; }
+  .role {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+  .bubble {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+  }
+  .user .bubble { background: transparent; border-style: dashed; }
+  .judge-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .badge {
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .badge .dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--muted);
+  }
+  .badge.pass .dot { background: var(--pass); }
+  .badge.fail .dot { background: var(--fail); }
+  form {
+    display: flex;
+    gap: 8px;
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+  }
+  input[type="text"] {
+    flex: 1;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    color: var(--text);
+    padding: 10px 12px;
+    font: inherit;
+    font-size: 13.5px;
+  }
+  input[type="text"]:focus { outline: 1px solid var(--pass); }
+  button {
+    background: var(--text);
+    color: var(--bg);
+    border: none;
+    border-radius: 6px;
+    padding: 0 16px;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.4; cursor: default; }
+  .pending { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>agent<span>//judge</span></h1>
+    <div class="status" id="status">ready</div>
+  </header>
+
+  <div id="log"></div>
+
+  <form id="form">
+    <input id="input" type="text" placeholder="ask the agent..." autocomplete="off" />
+    <button id="send" type="submit">send</button>
+  </form>
+
+  <script>
+    const log = document.getElementById("log");
+    const form = document.getElementById("form");
+    const input = document.getElementById("input");
+    const sendBtn = document.getElementById("send");
+    const statusEl = document.getElementById("status");
+
+    function addTurn(role, text) {
+      const turn = document.createElement("div");
+      turn.className = "turn " + role;
+      turn.innerHTML = `<div class="role">${role}</div><div class="bubble"></div>`;
+      turn.querySelector(".bubble").textContent = text;
+      log.appendChild(turn);
+      log.scrollTop = log.scrollHeight;
+      return turn;
+    }
+
+    function addJudge(turnEl, scores) {
+      const row = document.createElement("div");
+      row.className = "judge-row";
+      for (const [name, val] of Object.entries(scores)) {
+        const pass = Number(val) === 1;
+        const badge = document.createElement("span");
+        badge.className = "badge " + (pass ? "pass" : "fail");
+        badge.innerHTML = `<span class="dot"></span>${name}: ${pass ? "pass" : "fail"}`;
+        row.appendChild(badge);
+      }
+      turnEl.appendChild(row);
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const message = input.value.trim();
+      if (!message) return;
+
+      addTurn("user", message);
+      input.value = "";
+      sendBtn.disabled = true;
+      statusEl.textContent = "thinking...";
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const turnEl = addTurn("agent", data.response);
+        addJudge(turnEl, data.judge);
+        statusEl.textContent = "ready";
+      } catch (err) {
+        addTurn("agent", `error: ${err.message}`);
+        statusEl.textContent = "error";
+      } finally {
+        sendBtn.disabled = false;
+        input.focus();
+      }
+    });
+  </script>
+</body>
+</html>
